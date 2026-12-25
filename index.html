@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Chiroqlarni o‘chir</title>
+<meta name="claude:search" content="A Lights Out logic puzzle in Uzbek. The player taps windows of a night-time building to switch them and their neighbours until all are dark. It has levels, a move counter and a restart button.">
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&family=Onest:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--sky:#dfe6f5;--ink:#1b2148;--wall:#4a5284;--off:#242a57;--on:#ffc94d;color-scheme:light;box-sizing:border-box;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--sky:#10142f;--ink:#e8ebff;--wall:#2c3261;--off:#171b3d;color-scheme:dark}}
+:root[data-theme="dark"]{--sky:#10142f;--ink:#e8ebff;--wall:#2c3261;--off:#171b3d;color-scheme:dark}
+body{margin:0;background:var(--sky);color:var(--ink);font:400 16px/1.5 Onest,system-ui,sans-serif}
+main{max-width:400px;margin:auto;padding:24px 16px;text-align:center}
+h1{font:700 1.6rem/1.2 Unbounded,system-ui,sans-serif;margin:0 0 8px}
+#info{font-weight:600}
+#board{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;background:var(--wall);padding:28px 16px 16px;border-radius:80px 80px 6px 6px}
+.w{aspect-ratio:3/4;border:0;border-radius:40% 40% 4px 4px;background:var(--off);cursor:pointer}
+.w.on{background:var(--on);box-shadow:0 0 16px var(--on)}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.act{font:600 1rem Onest,system-ui,sans-serif;margin:16px 4px 0;padding:10px 18px;border:2px solid var(--ink);border-radius:8px;background:none;color:var(--ink);cursor:pointer}
+#name,select{font:inherit;padding:8px;border-radius:8px;border:2px solid var(--ink);background:var(--sky);color:var(--ink)}
+#msg{min-height:1.5em;font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<h1>Chiroqlarni o‘chir</h1>
+<p>Derazani bossangiz, u va yonidagi derazalar yonadi yoki o‘chadi. Hammasini o‘chiring.</p>
+<p><input id="name" maxlength="20" placeholder="Ismingiz" aria-label="Ismingiz"> <button class="act" id="enter">Kirish</button></p>
+<p><label>Bosqich: <select id="pick"></select></label> <b id="stars"></b></p>
+<p id="info" aria-live="polite"></p>
+<div id="board"></div>
+<p id="msg" aria-live="polite"></p>
+<button class="act" id="again">Qaytadan boshlash</button>
+<button class="act" id="next" hidden>Keyingi bosqich</button>
+<h2>Reyting</h2>
+<ol id="rank" style="text-align:left"></ol>
+</main>
+<script>
+const API=location.protocol==='file:'?'http://localhost:3000':'';
+const $=id=>document.getElementById(id);
+let name="",done=0,level=1,moves=0,state=[],start=[];
+const cells=Array.from({length:25},(_,i)=>{
+  const b=document.createElement('button');
+  b.className='w';
+  b.onclick=()=>{
+    if(state.every(v=>!v))return;
+    toggle(i);moves++;draw();
+    if(state.every(v=>!v))win();
+  };
+  $('board').appendChild(b);
+  return b;
+});
+function toggle(i){
+  const r=Math.floor(i/5),c=i%5;
+  [[r,c],[r-1,c],[r+1,c],[r,c-1],[r,c+1]].forEach(([y,x])=>{
+    if(y>=0&&y<5&&x>=0&&x<5)state[y*5+x]^=1;
+  });
+}
+function draw(){
+  cells.forEach((b,i)=>{
+    b.classList.toggle('on',!!state[i]);
+    b.setAttribute('aria-label',(Math.floor(i/5)+1)+'-qator, '+(i%5+1)+'-deraza: '+(state[i]?'yoniq':'o‘chiq'));
+  });
+  const won=state.every(v=>!v);
+  $('info').textContent=level+'-bosqich, yurishlar: '+moves;
+  $('msg').textContent=won?'Barakalla! Hamma chiroq o‘chdi.':'';
+  $('next').hidden=!won;
+}
+function newLevel(){
+  do{
+    state=Array(25).fill(0);
+    const picks=new Set(),n=Math.min(level+1,15);
+    while(picks.size<n)picks.add(Math.floor(Math.random()*25));
+    picks.forEach(toggle);
+  }while(state.every(v=>!v));
+  start=[...state];moves=0;draw();
+}
+$('again').onclick=()=>{state=[...start];moves=0;draw();};
+$('next').onclick=()=>{level++;fillLevels();newLevel();};
+function fillLevels(){
+  const max=Math.max(done+1,level);
+  $('pick').replaceChildren(...Array.from({length:max},(_,i)=>new Option(i+1,i+1)));
+  $('pick').value=level;
+}
+function showRank(list){
+  $('rank').replaceChildren(...list.map(p=>{
+    const li=document.createElement('li');
+    li.textContent=p.name+': '+p.stars+' ★ ('+p.done+'-bosqich)';
+    return li;
+  }));
+}
+async function send(lv){
+  const r=await fetch(API+'/win',{method:'POST',body:JSON.stringify({name,level:lv})});
+  if(!r.ok)throw 0;
+  const d=await r.json();
+  done=d.done;$('stars').textContent=d.stars+' ★';showRank(d.rank);
+  return d.gained;
+}
+async function win(){
+  if(!name){$('msg').textContent='Yulduz olish uchun avval ismingizni kiriting.';return;}
+  try{
+    const g=await send(level);
+    fillLevels();
+    $('msg').textContent=g?'Barakalla! +'+g+' ★':'Bu bosqich oldin o‘tilgan, yulduz berilmaydi.';
+  }catch(e){$('msg').textContent='Server ishlamayapti. start.bat faylini ishga tushiring.';}
+}
+async function enter(){
+  const n=$('name').value.trim();
+  if(!n)return;
+  name=n;
+  try{
+    await send(0);
+    try{localStorage.setItem('name',n);}catch(e){}
+    level=done+1;fillLevels();newLevel();
+  }catch(e){name='';$('msg').textContent='Server ishlamayapti. start.bat faylini ishga tushiring.';}
+}
+$('enter').onclick=enter;
+$('pick').onchange=()=>{level=+$('pick').value;newLevel();};
+fillLevels();newLevel();
+fetch(API+'/rank').then(r=>r.json()).then(showRank).catch(()=>{});
+try{$('name').value=localStorage.getItem('name')||'';}catch(e){}
+enter();
+</script>
+</body>
+</html>
